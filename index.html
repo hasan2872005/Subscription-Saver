@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Subscription Saver &amp; Smart Notification Manager</title>
+    <meta
+      name="description"
+      content="Pure client-side subscription tracker, proactive renewal alert manager, simulated email receipt scanner, and spending analytics dashboard."
+    />
+    <meta property="og:title" content="Subscription Saver &amp; Smart Notification Manager" />
+    <meta
+      property="og:description"
+      content="Track recurring subscriptions, catch upcoming renewals within 3 days, scan email receipts, and discover savings bundles."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="auth.js"></script>
+    <script>
+      window.SubSaverAuth.checkAuthGuard();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+    <script type="module" src="firebase-client.js"></script>
+    <script src="builtin-catalog.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <a href="index.html" class="topbar-brand">
+            <div class="brand-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <path d="m9 12 2 2 4-4"></path>
+              </svg>
+            </div>
+            <span class="topbar-title">Subscription Saver</span>
+          </a>
+
+          <nav class="topbar-nav" aria-label="Primary navigation">
+            <a href="index.html" class="nav-link is-active" aria-current="page">Dashboard</a>
+            <a href="alternatives.html" class="nav-link">Free Alternatives</a>
+          </nav>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="user-identity">
+            <span id="navUserName" class="user-name">Loading user</span>
+            <span id="navUserEmail" class="user-email"></span>
+          </div>
+          <button type="button" id="scanReceiptsBtn" class="btn btn-secondary">
+            Scan Email Receipts
+          </button>
+          <button type="button" id="addSubBtn" class="btn btn-primary">
+            + Add Subscription
+          </button>
+          <button type="button" id="logoutBtn" class="btn btn-ghost">
+            Logout
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard-main">
+      <!-- Proactive Renewal Alert Banner -->
+      <section
+        id="renewalBanner"
+        class="renewal-banner hidden"
+        role="region"
+        aria-label="Upcoming renewal alerts"
+      >
+        <div class="renewal-banner-header">
+          <div class="renewal-banner-title-wrap">
+            <div class="renewal-banner-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+              </svg>
+            </div>
+            <div>
+              <h2>Proactive Renewal Alert</h2>
+              <p id="renewalBannerSummary" class="renewal-banner-subtitle"></p>
+            </div>
+          </div>
+        </div>
+        <div id="renewalAlertItems" class="renewal-alert-items"></div>
+      </section>
+
+      <!-- Executive KPI Summary Cards -->
+      <section class="kpi-grid" aria-label="Subscription spending summary">
+        <article class="glass-card kpi-card">
+          <span class="kpi-label">Total Monthly Spend</span>
+          <p id="kpiMonthlySpend" class="kpi-value mono">$0.00</p>
+          <span class="kpi-caption">Normalized across active cycles</span>
+        </article>
+
+        <article class="glass-card kpi-card">
+          <span class="kpi-label">Projected Annual Spend</span>
+          <p id="kpiAnnualSpend" class="kpi-value mono">$0.00</p>
+          <span class="kpi-caption">Monthly run rate × 12</span>
+        </article>
+
+        <article class="glass-card kpi-card">
+          <span class="kpi-label">Active Subscriptions</span>
+          <p id="kpiActiveCount" class="kpi-value mono">0</p>
+          <span class="kpi-caption">Active &amp; nearing renewal</span>
+        </article>
+
+        <article class="glass-card kpi-card">
+          <span class="kpi-label">Nearing Renewal</span>
+          <p id="kpiNearingCount" class="kpi-value kpi-value-warning mono">0</p>
+          <span class="kpi-caption">Due within 3 days</span>
+        </article>
+      </section>
+
+      <!-- Workspace Grid -->
+      <div class="workspace-grid">
+        <!-- Subscriptions CRUD & Filter Section -->
+        <section class="glass-card section-card" aria-label="Tracked subscriptions">
+          <div class="section-header">
+            <div>
+              <h1 class="section-title">Tracked Subscriptions</h1>
+              <p class="section-subtitle">
+                Automatic renewal status evaluation and lifecycle controls.
+              </p>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="filter-tabs" role="group" aria-label="Filter subscriptions by status">
+              <button type="button" class="filter-btn is-active" data-filter="All">All</button>
+              <button type="button" class="filter-btn" data-filter="Active">Active</button>
+              <button type="button" class="filter-btn" data-filter="Nearing Renewal">
+                Nearing Renewal
+              </button>
+              <button type="button" class="filter-btn" data-filter="Cancelled">Cancelled</button>
+            </div>
+
+            <div class="search-wrap">
+              <label for="searchInput" class="sr-only">Search subscriptions</label>
+              <svg
+                class="search-icon"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                id="searchInput"
+                type="search"
+                class="search-input"
+                placeholder="Search service or method..."
+              />
+            </div>
+          </div>
+
+          <div id="subscriptionList" class="subscription-list" data-testid="subscription-list"></div>
+        </section>
+
+        <!-- Right Stack: Expense Analytics + Affiliate Recommendations -->
+        <aside class="side-stack">
+          <section class="glass-card section-card" aria-label="Monthly expense analytics">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Monthly Spend by Category</h2>
+                <p class="section-subtitle">Excludes cancelled subscriptions</p>
+              </div>
+            </div>
+            <div class="chart-container">
+              <canvas id="categoryChart" data-testid="category-chart" aria-label="Monthly spend by category chart"></canvas>
+              <p id="chartEmptyState" class="chart-empty hidden">
+                Add or activate a subscription to view your spending breakdown by category.
+              </p>
+            </div>
+          </section>
+
+          <section class="glass-card section-card" aria-label="Recommended savings deals">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Smart Savings &amp; Partner Deals</h2>
+                <p class="section-subtitle">Tailored to your active plans</p>
+              </div>
+            </div>
+            <div id="recommendationsList" class="recommendations-list"></div>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <!-- Add / Edit Subscription Modal -->
+    <div
+      id="subModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="subModalTitle"
+    >
+      <div class="modal-panel modal-panel-catalog">
+        <div class="modal-header">
+          <h2 id="subModalTitle">Add Subscription</h2>
+          <button
+            type="button"
+            class="modal-close"
+            data-close-modal="subModal"
+            aria-label="Close subscription modal"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <section
+          id="builtinPickerSection"
+          class="builtin-picker"
+          aria-label="Built-in subscription catalog"
+        >
+          <div class="builtin-picker-head">
+            <div>
+              <h3 class="builtin-picker-title">Built-In Services Directory</h3>
+              <p class="builtin-picker-subtitle">Choose a category to pick from 100 popular real-world services</p>
+            </div>
+            <span class="builtin-picker-count mono">10 categories · 100 services</span>
+          </div>
+
+          <div
+            id="builtinCategoryGrid"
+            class="builtin-category-grid"
+            role="group"
+            aria-label="Built-in subscription categories"
+          ></div>
+
+          <div id="builtinServicesPanel" class="builtin-services-panel hidden">
+            <div class="builtin-services-head">
+              <span id="builtinServicesTitle" class="builtin-services-title"></span>
+              <span class="builtin-services-hint">Click a service to auto-fill details below</span>
+            </div>
+            <div id="builtinServiceGrid" class="builtin-service-grid"></div>
+          </div>
+
+          <p id="builtinSelectedHint" class="builtin-selected-hint hidden" role="status"></p>
+        </section>
+
+        <form id="subForm" class="auth-form" novalidate>
+          <input type="hidden" id="subIdInput" />
+
+          <div class="form-group">
+            <label class="form-label" for="subNameInput">Service Name</label>
+            <input
+              id="subNameInput"
+              type="text"
+              class="form-input"
+              placeholder="e.g., Spotify Premium"
+              required
+            />
+            <span id="subNameError" class="field-error"></span>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="subCategoryInput">Category</label>
+              <select id="subCategoryInput" class="form-select" required>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Education">Education</option>
+                <option value="Cloud">Cloud</option>
+                <option value="Utilities">Utilities</option>
+                <option value="Software">Software</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="subCycleInput">Billing Cycle</label>
+              <select id="subCycleInput" class="form-select" required>
+                <option value="Monthly">Monthly</option>
+                <option value="Yearly">Yearly</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="subCostInput">Cost (USD)</label>
+              <input
+                id="subCostInput"
+                type="number"
+                step="0.01"
+                min="0.01"
+                class="form-input mono"
+                placeholder="14.99"
+                required
+              />
+              <span id="subCostError" class="field-error"></span>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="subRenewalInput">Next Renewal Date</label>
+              <input id="subRenewalInput" type="date" class="form-input mono" required />
+              <span id="subRenewalError" class="field-error"></span>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="subPaymentInput">Payment Method</label>
+            <input
+              id="subPaymentInput"
+              type="text"
+              class="form-input"
+              placeholder="e.g., Visa •••• 4821"
+              required
+            />
+            <span id="subPaymentError" class="field-error"></span>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" data-close-modal="subModal">Cancel</button>
+            <button type="submit" id="saveSubBtn" class="btn btn-primary">Save Subscription</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div
+      id="deleteModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="deleteModalTitle"
+    >
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h2 id="deleteModalTitle">Delete Subscription</h2>
+          <button
+            type="button"
+            class="modal-close"
+            data-close-modal="deleteModal"
+            aria-label="Close delete confirmation"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <p id="deleteModalMessage" style="margin: 0; color: var(--text-secondary);">
+          Are you sure you want to delete this subscription?
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="deleteModal">Keep Plan</button>
+          <button type="button" id="confirmDeleteBtn" class="btn btn-danger-solid">
+            Confirm Delete
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Smart Email & Receipt Scanner Modal -->
+    <div
+      id="scannerModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="scannerModalTitle"
+    >
+      <div class="modal-panel modal-panel-wide">
+        <div class="modal-header">
+          <h2 id="scannerModalTitle">Smart Email &amp; Receipt Scanner</h2>
+          <button
+            type="button"
+            class="modal-close"
+            data-close-modal="scannerModal"
+            aria-label="Close email receipt scanner"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Connect Gmail Prompt (when in-memory access token is unavailable) -->
+        <div id="scannerNeedsAuth" class="scanner-auth-box hidden">
+          <h3>Connect Your Gmail Inbox</h3>
+          <p>
+            Authorize read-only access to Gmail so Subscription Saver can inspect both your Inbox
+            and Spam folders, rescue hidden renewal notices, and flag possible scam ads.
+          </p>
+          <div id="scannerAuthError" class="alert-inline alert-inline-error hidden" role="alert"></div>
+          <button type="button" id="scannerGoogleSignInBtn" class="gsi-material-button">
+            <div class="gsi-material-button-state"></div>
+            <div class="gsi-material-button-content-wrapper">
+              <div class="gsi-material-button-icon">
+                <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style="display: block;">
+                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                  <path fill="none" d="M0 0h48v48H0z"></path>
+                </svg>
+              </div>
+              <span class="gsi-material-button-contents">Sign in with Google</span>
+            </div>
+          </button>
+        </div>
+
+        <div id="scannerLoading" class="scanner-loading hidden">
+          <div class="scanner-spinner" aria-hidden="true"></div>
+          <div>
+            <p id="scannerLoadingText" style="margin: 0; font-weight: 600;">Scanning Inbox &amp; Spam for renewals and scam ads...</p>
+            <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-muted);">
+              Inspecting Inbox, Promotions, and Spam for hidden subscription renewals and scam ads.
+            </p>
+          </div>
+        </div>
+
+        <div id="scannerErrorState" class="hidden" style="display: flex; flex-direction: column; gap: 12px;">
+          <div id="scannerErrorMessage" class="alert-inline alert-inline-error" role="alert"></div>
+          <div>
+            <button type="button" id="retryScanBtn" class="btn btn-primary btn-sm">Retry Scan</button>
+          </div>
+        </div>
+
+        <div id="scannerResults" class="hidden">
+          <div class="scanner-status-bar">
+            <span id="scannerConnectedAccount">Connected to Gmail</span>
+            <div class="scanner-status-actions">
+              <button type="button" id="rescanGmailBtn" class="btn btn-secondary btn-sm">
+                Rescan Inbox
+              </button>
+              <button type="button" id="disconnectGmailBtn" class="btn btn-ghost btn-sm">
+                Disconnect
+              </button>
+            </div>
+          </div>
+
+          <p id="verifiedReceiptsHeading" class="scanner-section-label">Verified Receipts &amp; Hidden Renewals (0)</p>
+          <div id="verifiedReceiptsList" class="scanner-list"></div>
+
+          <div id="scamAdsSection" class="scam-ads-section">
+            <p id="scamAdsHeading" class="scanner-section-label scanner-section-label-danger">
+              Possible Scam Ads &amp; Phishing Alerts (0)
+            </p>
+            <div id="scamAdsList" class="scanner-list"></div>
+          </div>
+
+          <div id="spamDisclosure" class="spam-disclosure">
+            <button
+              type="button"
+              id="spamToggleBtn"
+              class="spam-toggle"
+              aria-expanded="false"
+              aria-controls="filteredSpamList"
+            >
+              <span id="spamToggleLabel">Filtered Marketing &amp; Non-Receipts (0)</span>
+              <span id="spamToggleCaret" aria-hidden="true">Show</span>
+            </button>
+            <div id="filteredSpamList" class="spam-list hidden"></div>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="scannerModal">
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Affiliate Deal Claim Modal -->
+    <div
+      id="dealModal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dealModalTitle"
+    >
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h2 id="dealModalTitle">Partner Offer Claimed</h2>
+          <button
+            type="button"
+            class="modal-close"
+            data-close-modal="dealModal"
+            aria-label="Close partner offer modal"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="dealModalBody" style="display: flex; flex-direction: column; gap: 12px;"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary" data-close-modal="dealModal">Got It</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification Region -->
+    <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>

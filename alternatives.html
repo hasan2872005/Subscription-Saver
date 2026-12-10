@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Free Alternatives &amp; Tools — Subscription Saver</title>
+    <meta
+      name="description"
+      content="Browse free and open-source alternatives to paid subscriptions, AI models, creative software, cloud platforms, and productivity tools."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="auth.js"></script>
+    <script>
+      window.SubSaverAuth.checkAuthGuard();
+    </script>
+    <script type="module" src="firebase-client.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <a href="index.html" class="topbar-brand">
+            <div class="brand-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <path d="m9 12 2 2 4-4"></path>
+              </svg>
+            </div>
+            <span class="topbar-title">Subscription Saver</span>
+          </a>
+
+          <nav class="topbar-nav" aria-label="Primary navigation">
+            <a href="index.html" class="nav-link">Dashboard</a>
+            <a href="alternatives.html" class="nav-link is-active" aria-current="page">
+              Free Alternatives
+            </a>
+          </nav>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="user-identity">
+            <span id="navUserName" class="user-name">Loading user</span>
+            <span id="navUserEmail" class="user-email"></span>
+          </div>
+          <a href="index.html" class="btn btn-secondary">Back to Dashboard</a>
+          <button type="button" id="logoutBtn" class="btn btn-ghost">Logout</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard-main">
+      <!-- Page Intro & Quick Metrics -->
+      <section class="glass-card alt-hero" aria-label="Free alternatives overview">
+        <div>
+          <h1>Free Alternatives &amp; Open-Source Tools</h1>
+          <p>
+            Pick a category to discover zero-cost AI models, creative software, cloud platforms,
+            developer apps, and learning tools that replace recurring paid subscriptions.
+          </p>
+        </div>
+
+        <div class="alt-hero-stats">
+          <div class="alt-stat-block">
+            <span id="altTotalCount" class="alt-stat-value mono">0</span>
+            <span class="alt-stat-label">Curated Free Tools</span>
+          </div>
+          <div class="alt-stat-block">
+            <span id="altMatchedCount" class="alt-stat-value mono" style="color: #fde68a;">0</span>
+            <span class="alt-stat-label">Match Your Paid Plans</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Category Picker & Search Controls -->
+      <section class="glass-card alt-controls" aria-label="Category filter and search">
+        <div class="alt-controls-top">
+          <div id="categoryPicker" class="category-picker" role="group" aria-label="Choose a category"></div>
+
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <button
+              type="button"
+              id="onlyMatchedBtn"
+              class="category-btn"
+              aria-pressed="false"
+            >
+              Matches My Paid Plans
+            </button>
+
+            <div class="search-wrap">
+              <label for="altSearchInput" class="sr-only">Search free alternatives</label>
+              <svg
+                class="search-icon"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                id="altSearchInput"
+                type="search"
+                class="search-input"
+                placeholder="Search tool, AI model, or paid app..."
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Category Sections & Cards -->
+      <div id="alternativesCatalog" class="alt-catalog" data-testid="alternatives-catalog"></div>
+    </main>
+
+    <!-- Toast Notification Region -->
+    <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  </body>
+</html>
