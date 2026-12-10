@@ -1194,7 +1194,7 @@ select {
 
 .builtin-service-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
   gap: 8px;
   max-height: 224px;
   overflow-y: auto;
@@ -1266,6 +1266,12 @@ select {
   color: #a7f3d0;
   font-size: 0.8rem;
   font-weight: 500;
+}
+
+.sub-cost-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  min-height: 1em;
 }
 
 .modal-header {

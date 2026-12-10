@@ -617,6 +617,107 @@
   }
 
   /**
+   * Finds a built-in catalog service by exact id or case-insensitive name.
+   * @param {string|null} serviceId
+   * @param {string|null} serviceName
+   */
+  function findBuiltinServiceByIdOrName(serviceId, serviceName) {
+    const categories = Array.isArray(BuiltinCatalog?.BUILTIN_SUBSCRIPTION_CATALOG)
+      ? BuiltinCatalog.BUILTIN_SUBSCRIPTION_CATALOG
+      : [];
+    if (serviceId) {
+      for (const cat of categories) {
+        const match = cat.services.find((svc) => svc.id === serviceId);
+        if (match) return match;
+      }
+    }
+    const targetName = String(serviceName || '').trim().toLowerCase();
+    if (!targetName) return null;
+    for (const cat of categories) {
+      const match = cat.services.find(
+        (svc) => svc.name.trim().toLowerCase() === targetName
+      );
+      if (match) return match;
+    }
+    return null;
+  }
+
+  /**
+   * Returns a built-in service's Monthly or Yearly price.
+   * @param {Object} service
+   * @param {'Monthly'|'Yearly'} billingCycle
+   * @returns {number|null}
+   */
+  function getBuiltinServiceCostForCycle(service, billingCycle) {
+    if (!service) return null;
+    const isYearly = billingCycle === 'Yearly';
+    const fallback = isYearly
+      ? Number(service.cost || 0) * (service.billingCycle === 'Yearly' ? 1 : 12)
+      : Number(service.cost || 0) / (service.billingCycle === 'Yearly' ? 12 : 1);
+    const raw = isYearly ? (service.yearlyCost ?? fallback) : (service.monthlyCost ?? fallback);
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? Number(num.toFixed(2)) : null;
+  }
+
+  /**
+   * Resolves the updated subscription cost when switching between Monthly and Yearly.
+   * Preserves exact catalog monthly/yearly pricing when matching a built-in service,
+   * and converts custom prices via x12 / /12 (or restores custom anchor on toggle-back).
+   */
+  function resolveCostForBillingCycleChange({
+    currentCost,
+    fromCycle,
+    toCycle,
+    builtinService = null,
+    anchorCost = null,
+    anchorCycle = null,
+  }) {
+    const targetCycle = toCycle === 'Yearly' ? 'Yearly' : 'Monthly';
+    const sourceCycle = fromCycle === 'Yearly' ? 'Yearly' : 'Monthly';
+    const parsedCurrent = Number(currentCost);
+    const hasValidCurrent =
+      currentCost !== '' &&
+      currentCost !== null &&
+      currentCost !== undefined &&
+      Number.isFinite(parsedCurrent) &&
+      parsedCurrent > 0;
+
+    if (sourceCycle === targetCycle) {
+      if (hasValidCurrent) return Number(parsedCurrent.toFixed(2));
+      return builtinService ? getBuiltinServiceCostForCycle(builtinService, targetCycle) : null;
+    }
+
+    if (builtinService) {
+      const sourceCatalogCost = getBuiltinServiceCostForCycle(builtinService, sourceCycle);
+      const targetCatalogCost = getBuiltinServiceCostForCycle(builtinService, targetCycle);
+      if (
+        targetCatalogCost !== null &&
+        (!hasValidCurrent ||
+          (sourceCatalogCost !== null && Math.abs(parsedCurrent - sourceCatalogCost) < 0.015))
+      ) {
+        return targetCatalogCost;
+      }
+    }
+
+    if (!hasValidCurrent) {
+      return null;
+    }
+
+    if (
+      anchorCost !== null &&
+      anchorCost !== undefined &&
+      anchorCycle === targetCycle &&
+      Number.isFinite(Number(anchorCost)) &&
+      Number(anchorCost) > 0
+    ) {
+      return Number(Number(anchorCost).toFixed(2));
+    }
+
+    const converted = targetCycle === 'Yearly' ? parsedCurrent * 12 : parsedCurrent / 12;
+    return Number(converted.toFixed(2));
+  }
+
+  /**
    * Calculates executive KPI metrics across all subscriptions.
    * @param {Array<Object>} subscriptions
    * @param {Date} [referenceDate]
@@ -1029,6 +1130,10 @@
       chartInstance: null,
       activeBuiltinCategoryId: null,
       activeBuiltinServiceId: null,
+      lastSubCycle: 'Monthly',
+      userToggledCycle: false,
+      customCostAnchor: null,
+      customCostAnchorCycle: null,
     };
 
     // DOM References
@@ -1068,6 +1173,7 @@
     const subPaymentInput = doc.getElementById('subPaymentInput');
     const subNameError = doc.getElementById('subNameError');
     const subCostError = doc.getElementById('subCostError');
+    const subCostHint = doc.getElementById('subCostHint');
     const subRenewalError = doc.getElementById('subRenewalError');
     const subPaymentError = doc.getElementById('subPaymentError');
     const builtinPickerSection = doc.getElementById('builtinPickerSection');
@@ -1488,6 +1594,41 @@
       }
     }
 
+    function updateSubCostHint() {
+      if (!subCostHint) return;
+      const val = Number(subCostInput.value);
+      if (!subCostInput.value || !Number.isFinite(val) || val <= 0) {
+        subCostHint.textContent = '';
+        return;
+      }
+      const cycle = subCycleInput.value === 'Yearly' ? 'Yearly' : 'Monthly';
+      const matchedSvc = findBuiltinServiceByIdOrName(
+        state.activeBuiltinServiceId,
+        subNameInput.value
+      );
+      if (cycle === 'Yearly') {
+        const monthlyEq = matchedSvc
+          ? getBuiltinServiceCostForCycle(matchedSvc, 'Monthly')
+          : val / 12;
+        const matchedCatalog =
+          matchedSvc &&
+          Math.abs(val - (getBuiltinServiceCostForCycle(matchedSvc, 'Yearly') || 0)) < 0.015;
+        subCostHint.textContent = matchedCatalog
+          ? `Catalog yearly plan · Monthly plan: ${formatCurrency(monthlyEq)}/mo`
+          : `Equals ${formatCurrency(val / 12)}/mo`;
+      } else {
+        const yearlyEq = matchedSvc
+          ? getBuiltinServiceCostForCycle(matchedSvc, 'Yearly')
+          : val * 12;
+        const matchedCatalog =
+          matchedSvc &&
+          Math.abs(val - (getBuiltinServiceCostForCycle(matchedSvc, 'Monthly') || 0)) < 0.015;
+        subCostHint.textContent = matchedCatalog
+          ? `Catalog monthly plan · Yearly plan: ${formatCurrency(yearlyEq)}/yr`
+          : `Equals ${formatCurrency(val * 12)}/yr`;
+      }
+    }
+
     function getBuiltinCategories() {
       return Array.isArray(BuiltinCatalog?.BUILTIN_SUBSCRIPTION_CATALOG)
         ? BuiltinCatalog.BUILTIN_SUBSCRIPTION_CATALOG
@@ -1541,7 +1682,8 @@
             typeof BuiltinCatalog?.getBuiltinServiceLogoSvg === 'function'
               ? BuiltinCatalog.getBuiltinServiceLogoSvg(svc)
               : '';
-          const cycleSuffix = svc.billingCycle === 'Yearly' ? 'yr' : 'mo';
+          const monthlyPrice = getBuiltinServiceCostForCycle(svc, 'Monthly');
+          const yearlyPrice = getBuiltinServiceCostForCycle(svc, 'Yearly');
           return `
             <button
               type="button"
@@ -1552,7 +1694,7 @@
               ${logoSvg}
               <span class="builtin-service-meta">
                 <span class="builtin-service-name">${Auth.sanitizeHTML(svc.name)}</span>
-                <span class="builtin-service-price mono">${formatCurrency(svc.cost)}/${cycleSuffix}</span>
+                <span class="builtin-service-price mono">${formatCurrency(monthlyPrice)}/mo · ${formatCurrency(yearlyPrice)}/yr</span>
               </span>
             </button>
           `;
@@ -1572,6 +1714,10 @@
       subPaymentInput.value = '';
       state.activeBuiltinCategoryId = null;
       state.activeBuiltinServiceId = null;
+      state.lastSubCycle = 'Monthly';
+      state.userToggledCycle = false;
+      state.customCostAnchor = null;
+      state.customCostAnchorCycle = null;
       if (builtinPickerSection) {
         builtinPickerSection.classList.remove('hidden');
       }
@@ -1581,6 +1727,7 @@
       }
       renderBuiltinCategories();
       renderBuiltinServices();
+      updateSubCostHint();
       openModal(subModal);
     }
 
@@ -1592,12 +1739,17 @@
       subIdInput.value = target.id;
       subNameInput.value = target.serviceName;
       subCategoryInput.value = target.category;
-      subCycleInput.value = target.billingCycle;
+      const targetCycle = target.billingCycle === 'Yearly' ? 'Yearly' : 'Monthly';
+      subCycleInput.value = targetCycle;
       subCostInput.value = Number(target.cost).toFixed(2);
       subRenewalInput.value = target.renewalDate;
       subPaymentInput.value = target.paymentMethod;
       state.activeBuiltinCategoryId = null;
       state.activeBuiltinServiceId = null;
+      state.lastSubCycle = targetCycle;
+      state.userToggledCycle = true;
+      state.customCostAnchor = Number(target.cost) > 0 ? Number(target.cost) : null;
+      state.customCostAnchorCycle = targetCycle;
       if (builtinPickerSection) {
         builtinPickerSection.classList.add('hidden');
       }
@@ -1605,6 +1757,7 @@
         builtinSelectedHint.classList.add('hidden');
         builtinSelectedHint.textContent = '';
       }
+      updateSubCostHint();
       openModal(subModal);
     }
 
@@ -1877,16 +2030,24 @@
         if (!svc) return;
 
         state.activeBuiltinServiceId = svc.id;
+        const chosenCycle = state.userToggledCycle
+          ? (subCycleInput.value === 'Yearly' ? 'Yearly' : 'Monthly')
+          : (svc.billingCycle === 'Yearly' ? 'Yearly' : 'Monthly');
+        const chosenCost = getBuiltinServiceCostForCycle(svc, chosenCycle);
         subNameInput.value = svc.name;
         subCategoryInput.value = CATEGORIES.includes(svc.category) ? svc.category : 'Software';
-        subCycleInput.value = svc.billingCycle === 'Yearly' ? 'Yearly' : 'Monthly';
-        subCostInput.value = Number(svc.cost).toFixed(2);
+        subCycleInput.value = chosenCycle;
+        state.lastSubCycle = chosenCycle;
+        subCostInput.value = Number(chosenCost).toFixed(2);
+        state.customCostAnchor = chosenCost;
+        state.customCostAnchorCycle = chosenCycle;
         clearSubFormErrors();
         renderBuiltinServices();
+        updateSubCostHint();
 
         if (builtinSelectedHint) {
-          const cycleSuffix = svc.billingCycle === 'Yearly' ? 'yr' : 'mo';
-          builtinSelectedHint.textContent = `Pre-filled ${svc.name} (${formatCurrency(svc.cost)}/${cycleSuffix}). Confirm renewal date & payment method below to save.`;
+          const cycleSuffix = chosenCycle === 'Yearly' ? 'yr' : 'mo';
+          builtinSelectedHint.textContent = `Pre-filled ${svc.name} (${formatCurrency(chosenCost)}/${cycleSuffix}). Confirm renewal date & payment method below to save.`;
           builtinSelectedHint.classList.remove('hidden');
         }
 
@@ -1895,6 +2056,76 @@
         }
       });
     }
+
+    subCycleInput.addEventListener('change', () => {
+      const fromCycle = state.lastSubCycle === 'Yearly' ? 'Yearly' : 'Monthly';
+      const toCycle = subCycleInput.value === 'Yearly' ? 'Yearly' : 'Monthly';
+      state.userToggledCycle = true;
+
+      const currentNumeric = Number(subCostInput.value);
+      if (
+        state.customCostAnchor === null &&
+        subCostInput.value !== '' &&
+        Number.isFinite(currentNumeric) &&
+        currentNumeric > 0
+      ) {
+        state.customCostAnchor = currentNumeric;
+        state.customCostAnchorCycle = fromCycle;
+      }
+
+      const matchedSvc = findBuiltinServiceByIdOrName(
+        state.activeBuiltinServiceId,
+        subNameInput.value
+      );
+      const nextCost = resolveCostForBillingCycleChange({
+        currentCost: subCostInput.value,
+        fromCycle,
+        toCycle,
+        builtinService: matchedSvc,
+        anchorCost: state.customCostAnchor,
+        anchorCycle: state.customCostAnchorCycle,
+      });
+
+      if (nextCost !== null) {
+        subCostInput.value = nextCost.toFixed(2);
+        subCostInput.classList.remove('is-invalid');
+        subCostError.textContent = '';
+        if (builtinSelectedHint && matchedSvc && !builtinSelectedHint.classList.contains('hidden')) {
+          const cycleSuffix = toCycle === 'Yearly' ? 'yr' : 'mo';
+          builtinSelectedHint.textContent = `Pre-filled ${matchedSvc.name} (${formatCurrency(nextCost)}/${cycleSuffix}). Confirm renewal date & payment method below to save.`;
+        }
+      }
+
+      state.lastSubCycle = toCycle;
+      updateSubCostHint();
+    });
+
+    subNameInput.addEventListener('input', () => {
+      if (state.activeBuiltinServiceId) {
+        const activeSvc = findBuiltinServiceByIdOrName(state.activeBuiltinServiceId, null);
+        if (!activeSvc || activeSvc.name.trim().toLowerCase() !== subNameInput.value.trim().toLowerCase()) {
+          state.activeBuiltinServiceId = null;
+          if (builtinSelectedHint) {
+            builtinSelectedHint.classList.add('hidden');
+            builtinSelectedHint.textContent = '';
+          }
+          renderBuiltinServices();
+        }
+      }
+      updateSubCostHint();
+    });
+
+    subCostInput.addEventListener('input', () => {
+      const val = Number(subCostInput.value);
+      if (subCostInput.value !== '' && Number.isFinite(val) && val > 0) {
+        state.customCostAnchor = val;
+        state.customCostAnchorCycle = subCycleInput.value === 'Yearly' ? 'Yearly' : 'Monthly';
+      } else {
+        state.customCostAnchor = null;
+        state.customCostAnchorCycle = null;
+      }
+      updateSubCostHint();
+    });
 
     filterBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1984,8 +2215,10 @@
         subNameInput.value = notice.serviceName || '';
         subCategoryInput.value = CATEGORIES.includes(notice.category) ? notice.category : 'Software';
         subCycleInput.value = notice.billingCycle === 'Yearly' ? 'Yearly' : 'Monthly';
+        state.lastSubCycle = subCycleInput.value;
         subRenewalInput.value = notice.renewalDate || Auth.getRelativeDateString(7);
         subPaymentInput.value = notice.paymentMethod || 'Gmail Renewal';
+        updateSubCostHint();
         subCostInput.focus();
         return;
       }
@@ -2895,6 +3128,9 @@
     calculateDaysRemaining,
     evaluateSubscriptionStatus,
     normalizeMonthlyCost,
+    findBuiltinServiceByIdOrName,
+    getBuiltinServiceCostForCycle,
+    resolveCostForBillingCycleChange,
     calculateKPIs,
     getCategoryBreakdown,
     classifyScannedEmails,
